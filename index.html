@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BRABUS G63 - Interactive Explorer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--red:#E8000A;--bg:#080808;--fg:#F0EDE8;--muted:#666;--border:#1e1e20;--panel:rgba(6,6,8,0.96)}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:'Inter',sans-serif}
+canvas{display:block;position:fixed;inset:0;width:100%!important;height:100%!important}
+
+/* HEADER */
+#hdr{position:fixed;top:0;left:0;right:0;z-index:80;padding:20px 32px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(180deg,rgba(8,8,8,.96) 0%,transparent 100%);pointer-events:none}
+.brand{display:flex;align-items:center;gap:14px}
+.brand-sq{width:42px;height:42px;border:1.5px solid var(--red);display:flex;align-items:center;justify-content:center;font-family:'Orbitron',monospace;font-size:11px;color:var(--red);font-weight:900;letter-spacing:-1px}
+.brand-name{font-family:'Orbitron',sans-serif;font-size:20px;font-weight:900;letter-spacing:5px}
+.brand-sub{font-size:9px;color:var(--muted);letter-spacing:4px;margin-top:3px;text-transform:uppercase}
+.hdr-r{font-size:9px;color:var(--muted);text-align:right;line-height:2.2;letter-spacing:2px;text-transform:uppercase}
+
+/* SECTION BADGE */
+#sec-lbl{position:fixed;top:82px;left:32px;z-index:80;font-family:'Orbitron',sans-serif;font-size:10px;font-weight:700;color:var(--red);letter-spacing:4px;text-transform:uppercase;pointer-events:none}
+
+/* SVG callout lines */
+#svgo{position:fixed;inset:0;pointer-events:none;z-index:50;width:100%;height:100%}
+
+/* DOTS */
+.dot{
+  position:fixed;width:13px;height:13px;border-radius:50%;
+  background:var(--red);border:2px solid rgba(255,255,255,.9);
+  cursor:pointer;transform:translate(-50%,-50%);z-index:60;
+  animation:dpulse 2.4s ease-in-out infinite;
+  transition:transform .15s,box-shadow .15s;
+}
+.dot:hover,.dot.locked{transform:translate(-50%,-50%) scale(1.65);box-shadow:0 0 18px var(--red);animation:none}
+@keyframes dpulse{0%,100%{box-shadow:0 0 0 0 rgba(232,0,10,.55)}60%{box-shadow:0 0 0 9px rgba(232,0,10,0)}}
+
+/* TOOLTIP */
+#tip{position:fixed;z-index:300;pointer-events:none;width:288px;opacity:0;transition:opacity .18s;filter:drop-shadow(0 8px 32px rgba(0,0,0,.7))}
+#tip.show{opacity:1}
+.tip-box{background:var(--panel);border:1px solid #242428;border-left:3px solid var(--red);overflow:hidden;backdrop-filter:blur(28px)}
+.tip-h{padding:14px 18px 11px;border-bottom:1px solid #1c1c20}
+.tip-id{font-size:8px;color:var(--red);letter-spacing:3px;text-transform:uppercase;margin-bottom:5px;font-family:'Orbitron',sans-serif}
+.tip-name{font-family:'Orbitron',sans-serif;font-size:15px;font-weight:700;line-height:1.1;letter-spacing:.5px}
+.tip-b{padding:13px 18px}
+.tip-desc{font-size:12px;color:#999;line-height:1.6;margin-bottom:12px}
+.tip-specs{display:flex;flex-direction:column;gap:6px}
+.tip-spec{display:flex;justify-content:space-between;align-items:center;font-size:10px}
+.tip-k{color:var(--muted);letter-spacing:1px;text-transform:uppercase}
+.tip-v{color:var(--fg);font-weight:600;font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:.5px}
+.tip-f{padding:8px 18px 10px;font-size:8px;color:#444;letter-spacing:1.5px;text-transform:uppercase;border-top:1px solid #1c1c20}
+
+/* TABS */
+#tabs{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:80;display:flex;gap:2px;background:rgba(8,8,8,.9);border:1px solid var(--border);padding:5px;backdrop-filter:blur(20px)}
+.tab{padding:10px 26px;font-family:'Orbitron',sans-serif;font-size:9px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;border:none;background:none;color:var(--muted);cursor:pointer;transition:color .2s}
+.tab:hover{color:var(--fg)}
+.tab.on{background:var(--red);color:#fff}
+
+/* HINT */
+#hint{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);font-size:9px;color:#444;letter-spacing:2px;text-transform:uppercase;pointer-events:none;transition:opacity 1.2s}
+#hint.gone{opacity:0}
+
+/* LOADER */
+#load{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .8s}
+#load.gone{opacity:0;pointer-events:none}
+.l-title{font-family:'Orbitron',sans-serif;font-size:30px;font-weight:900;letter-spacing:8px;color:var(--fg)}
+.l-bar-wrap{width:200px;height:1px;background:#1a1a1a}
+.l-bar{height:100%;background:var(--red);width:0%;transition:width .4s ease}
+.l-sub{font-size:9px;color:var(--muted);letter-spacing:4px;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<div id="load">
+  <div class="l-title">BRABUS G63</div>
+  <div class="l-bar-wrap"><div class="l-bar" id="lbar"></div></div>
+  <div class="l-sub" id="lsub">Initializing renderer-</div>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="hdr">
+  <div class="brand">
+    <div class="brand-sq">BR</div>
+    <div>
+      <div class="brand-name">BRABUS</div>
+      <div class="brand-sub">G63 AMG &middot; 800 hp &middot; Parts Explorer</div>
+    </div>
+  </div>
+  <div class="hdr-r">DRAG &middot; SCROLL &middot; HOVER</div>
+</div>
+
+<div id="sec-lbl">- Exterior -</div>
+<svg id="svgo"></svg>
+
+<div id="tip">
+  <div class="tip-box">
+    <div class="tip-h">
+      <div class="tip-id" id="t-id"></div>
+      <div class="tip-name" id="t-name"></div>
+    </div>
+    <div class="tip-b">
+      <div class="tip-desc" id="t-desc"></div>
+      <div class="tip-specs" id="t-specs"></div>
+    </div>
+    <div class="tip-f">Hover to explore &middot; Click to lock info</div>
+  </div>
+</div>
+
+<div id="tabs">
+  <button class="tab on" data-s="exterior">Exterior</button>
+  <button class="tab" data-s="interior">Interior</button>
+  <button class="tab" data-s="mechanical">Mechanical</button>
+</div>
+<div id="hint">Hover the red dots to explore</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+// -- PARTS DATA ------------------------------------------------
+const PARTS = {
+  exterior:[
+    {id:'EXT-001',name:'Roof Rack',p:[0,2.55,0.1],
+     desc:'Brabus stainless steel roof rack with integrated LED light bar and 100 kg dynamic load rating.',
+     specs:[['Material','Stainless Steel'],['Load','100 kg dynamic'],['LED Mount','Integrated'],['Finish','Powder Black']]},
+    {id:'EXT-002',name:'Front Bumper',p:[0,0.52,2.52],
+     desc:'Brabus carbon-fibre front bumper with integrated LED DRL strip, skid plate, and 42 degree approach angle.',
+     specs:[['Material','Carbon Fibre'],['DRL','LED integrated'],['Skid Plate','3mm Aluminium'],['Approach','42 deg']]},
+    {id:'EXT-003',name:'Widestar Arches',p:[2.05,0.85,0.7],
+     desc:'Brabus Widestar +80mm body-width carbon fibre kit with integrated LED side markers.',
+     specs:[['Width Add','+80mm/side'],['Material','Carbon Fibre'],['LED','Side markers'],['Kit','Widestar']]},
+    {id:'EXT-004',name:'Side Steps',p:[1.92,0.16,0.1],
+     desc:'Brabus illuminated side steps with non-slip aluminium tread and dynamic puddle lights.',
+     specs:[['Material','6061 Aluminium'],['Lighting','Puddle LED'],['Load','250 kg rated'],['Length','Full sill']]},
+    {id:'EXT-005',name:'Rear Bumper',p:[0,0.52,-2.52],
+     desc:'Brabus rear bumper with twin 102mm exhaust cutouts and carbon diffuser insert.',
+     specs:[['Material','Carbon Fibre'],['Exhaust','Twin 102mm'],['Diffuser','Carbon insert'],['Tow','3,500 kg']]},
+  ],
+  interior:[
+    {id:'INT-001',name:'Instrument Panel',p:[0.3,1.4,1.58],
+     desc:'Brabus MBUX dual 12.3" screens with custom startup animation and 64-colour ambient lighting.',
+     specs:[['Screen','12.3" dual MBUX'],['Cluster','12.3" digital'],['Ambient','64-colour'],['UI','Brabus Edition']]},
+    {id:'INT-002',name:'Overhead Console',p:[0,2.38,-0.1],
+     desc:'Alcantara-lined overhead console with full Nappa leather trim, ambient LEDs, and panoramic sunroof.',
+     specs:[['Leather','Nappa full trim'],['Liner','Alcantara'],['Lighting','Ambient LED'],['Sunroof','Panoramic']]},
+    {id:'INT-003',name:'Door Panel',p:[1.9,1.1,0.25],
+     desc:'Brabus quilted Nappa leather door cards with piano black inserts and 4-driver seat memory.',
+     specs:[['Leather','Nappa quilted'],['Insert','Piano Black'],['Memory','4-driver seats'],['Soft Close','Yes']]},
+    {id:'INT-004',name:'Centre Console',p:[0,0.9,0.8],
+     desc:'Elevated carbon fibre centre console with 15W wireless charging and mood lighting.',
+     specs:[['Material','Carbon Fibre'],['Charging','Wireless 15W'],['Mood Light','Yes'],['Storage','Dual-lock']]},
+    {id:'INT-005',name:'Rear Lounge',p:[-1.65,1.1,-0.5],
+     desc:'Brabus rear lounge with 3-zone heat/cool seats, dual 10" screens and 7L refrigerated armrest.',
+     specs:[['Seats','3-zone heat/cool'],['Screens','2x 10" rear'],['Fridge','7L armrest'],['Recline','Full flat']]},
+  ],
+  mechanical:[
+    {id:'MEC-001',name:'Biturbo V8',p:[0,0.95,2.2],
+     desc:'Brabus 800: 4.0L biturbo V8 producing 800 hp and 1,000 Nm. 0-100 km/h in 3.7 seconds.',
+     specs:[['Output','800 hp'],['Torque','1,000 Nm'],['0-100','3.7 sec'],['Top Speed','280 km/h']]},
+    {id:'MEC-002',name:'Ride Control',p:[-1.85,0.28,0.9],
+     desc:'Brabus Ride Control coilover suspension with 3 adjustable damping modes and optional -50mm drop.',
+     specs:[['Type','Active coilover'],['Modes','3 damper settings'],['Drop','-50mm opt.'],['Wheels','Up to 24"']]},
+    {id:'MEC-003',name:'Sport Exhaust',p:[0.8,0.18,-2.48],
+     desc:'Brabus sport exhaust with remote valve flaps, titanium 102mm tips, and active sound management.',
+     specs:[['Tips','102mm titanium'],['Valve','Remote-controlled'],['Material','Stainless + Ti'],['Sound','Active']]},
+    {id:'MEC-004',name:'Monoblock Z Wheels',p:[1.95,0.28,1.52],
+     desc:'Brabus Monoblock Z forged 23" alloy wheels with 295/35 ZR23 performance tyres.',
+     specs:[['Size','23" F&R'],['Type','Forged alloy'],['Tyre','295/35 ZR23'],['Caliper','Red Brembo']]},
+  ]
+};
+
+// -- LOADER UI ------------------------------------------------
+const lbar = document.getElementById('lbar');
+const lsub = document.getElementById('lsub');
+function setLoad(pct, txt) { lbar.style.width = pct + '%'; lsub.textContent = txt; }
+
+// -- RENDERER ------------------------------------------------
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a0c);
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(8, 4, 11);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.055;
+controls.minDistance = 4.5;
+controls.maxDistance = 20;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.target.set(0, 1.2, 0);
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.4;
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+
+// -- ENVIRONMENT (procedural HDRI-style) ---------------------
+setLoad(15, 'Setting up environment-');
+
+// Create a procedural environment map for reflections
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+pmremGenerator.compileEquirectangularShader();
+
+// Build a rich env map from a gradient sky
+function makeEnvScene() {
+  const envScene = new THREE.Scene();
+  // Studio gradient sky
+  const skyGeo = new THREE.SphereGeometry(50, 32, 32);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {
+      topColor:    { value: new THREE.Color(0x1a1a2e) },
+      midColor:    { value: new THREE.Color(0x16213e) },
+      bottomColor: { value: new THREE.Color(0x0f3460) },
+    },
+    vertexShader: `
+      varying vec3 vPos;
+      void main(){ vPos = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor, midColor, bottomColor;
+      varying vec3 vPos;
+      void main(){
+        float h = normalize(vPos).y;
+        vec3 col = mix(bottomColor, midColor, smoothstep(-1.0, 0.0, h));
+        col = mix(col, topColor, smoothstep(0.0, 1.0, h));
+        // Studio light patches
+        float a1 = dot(normalize(vPos), vec3(0.6,0.7,0.4));
+        float a2 = dot(normalize(vPos), vec3(-0.5,0.5,-0.6));
+        col += 0.18*pow(max(0.0,a1),6.0)*vec3(1.0,0.95,0.85);
+        col += 0.10*pow(max(0.0,a2),4.0)*vec3(0.5,0.6,1.0);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  return envScene;
+}
+
+const envMap = pmremGenerator.fromScene(makeEnvScene()).texture;
+scene.environment = envMap;
+scene.background = new THREE.Color(0x080810);
+
+// -- LIGHTS --------------------------------------------------
+setLoad(25, 'Building lighting rig-');
+
+// Studio key light (strong top-front)
+const key = new THREE.DirectionalLight(0xfff5e8, 4.5);
+key.position.set(5, 12, 8);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+key.shadow.camera.near = 0.5; key.shadow.camera.far = 40;
+key.shadow.camera.left = -8; key.shadow.camera.right = 8;
+key.shadow.camera.top = 8;   key.shadow.camera.bottom = -8;
+key.shadow.bias = -0.001;
+scene.add(key);
+
+// Fill from opposite side
+const fill = new THREE.DirectionalLight(0x6688cc, 1.2);
+fill.position.set(-6, 4, -4);
+scene.add(fill);
+
+// Rim / back light (dramatic edge highlight)
+const rim = new THREE.DirectionalLight(0xffffff, 2.0);
+rim.position.set(0, 5, -10);
+scene.add(rim);
+
+// Warm under-fill (bounce from floor)
+const bounce = new THREE.DirectionalLight(0x332211, 0.5);
+bounce.position.set(0, -3, 0);
+scene.add(bounce);
+
+scene.add(new THREE.AmbientLight(0x223344, 0.8));
+
+// -- GROUND / STUDIO FLOOR -----------------------------------
+// Reflective studio floor
+const floorGeo = new THREE.PlaneGeometry(40, 40);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x0c0c10,
+  metalness: 0.1,
+  roughness: 0.05,
+  envMap: envMap,
+  envMapIntensity: 0.5,
+});
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Subtle grid lines on floor
+const grid = new THREE.GridHelper(30, 30, 0x111118, 0x0f0f16);
+grid.position.y = 0.001;
+scene.add(grid);
+
+// Studio vignette / backdrop
+const bgGeo = new THREE.PlaneGeometry(50, 30);
+const bgMat = new THREE.MeshBasicMaterial({ color: 0x06060a });
+const bg = new THREE.Mesh(bgGeo, bgMat);
+bg.position.set(0, 8, -18);
+scene.add(bg);
+
+// -- PBR MATERIALS -------------------------------------------
+setLoad(35, 'Preparing materials-');
+
+// Deep Obsidian Black paint - high metalness, low roughness for mirror-like finish
+const mPaint = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x0d0d0f),
+  metalness: 0.95,
+  roughness: 0.08,
+  envMap: envMap,
+  envMapIntensity: 1.8,
+});
+
+// Carbon fibre (dark with slight sheen)
+const mCarbon = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x0a0a0c),
+  metalness: 0.4,
+  roughness: 0.3,
+  envMap: envMap,
+  envMapIntensity: 0.8,
+});
+
+// Chrome / polished metal
+const mChrome = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0xbbbbcc),
+  metalness: 1.0,
+  roughness: 0.03,
+  envMap: envMap,
+  envMapIntensity: 2.0,
+});
+
+// Dark chrome (darker trim)
+const mDarkChrome = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x333340),
+  metalness: 0.9,
+  roughness: 0.12,
+  envMap: envMap,
+  envMapIntensity: 1.2,
+});
+
+// Glass
+const mGlass = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0x223344),
+  metalness: 0.0,
+  roughness: 0.0,
+  transmission: 0.85,
+  thickness: 0.3,
+  transparent: true,
+  opacity: 0.55,
+  envMap: envMap,
+  envMapIntensity: 1.5,
+});
+
+// Dark tinted glass (side windows)
+const mGlassDark = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0x111820),
+  metalness: 0.0,
+  roughness: 0.0,
+  transmission: 0.4,
+  transparent: true,
+  opacity: 0.75,
+  envMap: envMap,
+  envMapIntensity: 2.0,
+});
+
+// Tyre rubber
+const mTyre = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x111111),
+  metalness: 0.0,
+  roughness: 0.92,
+});
+
+// Rim (dark polished alloy)
+const mRim = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x1a1a22),
+  metalness: 0.96,
+  roughness: 0.06,
+  envMap: envMap,
+  envMapIntensity: 2.5,
+});
+
+// Red (brake calipers, LED accents)
+const mRed = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0xcc0000),
+  metalness: 0.3,
+  roughness: 0.4,
+});
+
+// Rubber / plastic trim
+const mRubber = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x0f0f12),
+  metalness: 0.0,
+  roughness: 0.95,
+});
+
+// -- BUILD THE G63 -------------------------------------------
+setLoad(45, 'Building G63 geometry-');
+
+const car = new THREE.Group();
+
+function mesh(geo, mat, x, y, z, rx, ry, rz) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx||0, ry||0, rz||0);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  car.add(m);
+  return m;
+}
+
+function bx(w,h,d, x,y,z, mat, rx,ry,rz) { return mesh(new THREE.BoxGeometry(w,h,d), mat, x,y,z, rx,ry,rz); }
+function cy(rt,rb,h,seg, x,y,z, mat, rx,ry,rz) { return mesh(new THREE.CylinderGeometry(rt,rb,h,seg), mat, x,y,z, rx||0,ry||0,rz||0); }
+function tor(R,r,seg,t, x,y,z, mat, rx,ry,rz) { return mesh(new THREE.TorusGeometry(R,r,seg,t), mat, x,y,z, rx||0,ry||0,rz||0); }
+function sph(r,x,y,z,mat) { return mesh(new THREE.SphereGeometry(r,20,14), mat, x,y,z); }
+
+// === BODY PANELS ===
+
+// Lower body (slab sides - G-wagon's signature squareness)
+bx(2.08, 1.12, 5.1,  0, 0.56, 0,    mPaint);
+// Cabin upper (same boxy uprightness)
+bx(1.96, 1.24, 4.08, 0, 1.68, 0.18, mPaint);
+// Roof (dead flat - G-wagon icon)
+bx(1.93, 0.1,  3.94, 0, 2.34, 0.18, mPaint);
+
+// Roof rack rails
+bx(0.04, 0.07, 3.32, -0.86, 2.46, 0.1, mChrome);
+bx(0.04, 0.07, 3.32,  0.86, 2.46, 0.1, mChrome);
+for (let rz = -1.1; rz <= 1.15; rz += 0.74) {
+  bx(1.74, 0.04, 0.04, 0, 2.46, rz, mChrome);
+}
+// LED light bar
+bx(1.62, 0.09, 0.22, 0, 2.50, -1.52, mCarbon);
+bx(1.46, 0.035, 0.04, 0, 2.525, -1.61, mRed);
+
+// Hood (slight forward tilt)
+mesh(new THREE.BoxGeometry(2.02, 0.09, 1.32), mPaint, 0, 1.1, 2.08, -0.06);
+// Hood vent strips (Brabus)
+for (const xv of [-0.52, 0, 0.52]) {
+  bx(0.22, 0.05, 0.68, xv, 1.16, 2.02, mCarbon);
+}
+
+// === FRONT FACE ===
+
+// Upper front panel
+bx(2.0, 0.44, 0.12, 0, 0.9, 2.61, mPaint);
+
+// Grille surround frame
+bx(1.48, 0.76, 0.06, 0, 0.76, 2.63, mDarkChrome);
+// Grille mesh bars H
+for (let gi = 0; gi < 7; gi++) { bx(1.38, 0.022, 0.055, 0, 0.47+gi*0.1, 2.645, mChrome); }
+// Grille mesh bars V
+for (let gi = -2; gi <= 2; gi++) { bx(0.022, 0.7, 0.055, gi*0.29, 0.76, 2.645, mChrome); }
+
+// Front bumper (aggressive Brabus lower)
+bx(2.32, 0.44, 0.26, 0, 0.27, 2.57, mCarbon);
+// Skid plate
+bx(2.14, 0.09, 0.34, 0, 0.05, 2.57, mChrome);
+// Brabus DRL strip
+bx(1.6, 0.04, 0.05, 0, 0.63, 2.65, mRed);
+
+// === HEADLIGHTS (round - G-Wagon signature) ===
+for (const sx of [-1, 1]) {
+  // Outer housing
+  cy(0.25, 0.25, 0.10, 40, sx*0.77, 0.89, 2.62, mDarkChrome, Math.PI/2);
+  // Chrome ring
+  cy(0.24, 0.24, 0.04, 40, sx*0.77, 0.89, 2.65, mChrome, Math.PI/2);
+  // Lens
+  mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.06, 40), mGlass, sx*0.77, 0.89, 2.665, Math.PI/2);
+  // DRL ring (white)
+  mesh(new THREE.TorusGeometry(0.185, 0.022, 8, 40), new THREE.MeshStandardMaterial({ color:0xffffee, emissive:0xffffee, emissiveIntensity:0.6, metalness:0, roughness:0.5 }), sx*0.77, 0.89, 2.665, Math.PI/2);
+  // Inner reflector
+  cy(0.14, 0.14, 0.02, 20, sx*0.77, 0.89, 2.66, mChrome, Math.PI/2);
+}
+// Center badge
+cy(0.07, 0.07, 0.05, 20, 0, 0.89, 2.67, mChrome, Math.PI/2);
+
+// === WINDSCREEN ===
+mesh(new THREE.BoxGeometry(1.84, 1.0, 0.055), mGlassDark, 0, 1.67, 2.16, 0.08);
+// A-pillar frames
+bx(0.07, 1.02, 0.07, -0.95, 1.67, 2.14, mPaint, 0, 0,  0.04);
+bx(0.07, 1.02, 0.07,  0.95, 1.67, 2.14, mPaint, 0, 0, -0.04);
+bx(1.88, 0.05, 0.06,  0, 2.20, 2.12, mPaint);
+bx(1.88, 0.05, 0.06,  0, 1.15, 2.22, mPaint);
+
+// === SIDE WINDOWS (4-door upright) ===
+for (const sx of [-1, 1]) {
+  mesh(new THREE.BoxGeometry(0.055, 0.78, 1.04), mGlassDark, sx*0.995, 1.77,  0.80);
+  mesh(new THREE.BoxGeometry(0.055, 0.75, 0.94), mGlassDark, sx*0.995, 1.75, -0.38);
+  mesh(new THREE.BoxGeometry(0.055, 0.62, 0.44), mGlassDark, sx*0.995, 1.70, -1.26);
+}
+// Rear window
+mesh(new THREE.BoxGeometry(1.8, 0.9, 0.055), mGlassDark, 0, 1.65, -1.99, -0.07);
+
+// === PILLARS (thick, upright - G-Wagon character) ===
+for (const sx of [-1, 1]) {
+  bx(0.10, 1.1,  0.12, sx*0.94,  1.24,  2.08, mPaint, 0, 0,  sx*0.04); // A
+  bx(0.10, 1.25, 0.10, sx*0.97,  1.25,  0.16, mPaint); // B
+  bx(0.10, 1.20, 0.10, sx*0.97,  1.23, -0.93, mPaint); // C
+  bx(0.10, 1.14, 0.12, sx*0.94,  1.21, -1.91, mPaint, 0, 0, -sx*0.04); // D
+}
+
+// === SIDE CLADDING / PROTECTION STRIPS ===
+for (const sx of [-1, 1]) {
+  bx(0.11, 0.52, 4.78, sx*1.08, 0.32, 0.06, mRubber);
+  // Chrome accent strip
+  bx(0.055, 0.04, 4.6, sx*1.12, 0.56, 0.06, mDarkChrome);
+}
+
+// === WIDESTAR ARCHES ===
+for (const sx of [-1, 1]) {
+  for (const az of [1.54, -1.46]) {
+    bx(0.20, 0.72, 1.62, sx*1.09, 0.72, az, mCarbon);
+    // Arch chrome lip trim
+    bx(0.05, 0.05, 1.64, sx*1.17, 0.37, az, mChrome);
+    // Bottom flare curve
+    bx(0.18, 0.08, 1.62, sx*1.13, 0.38, az, mCarbon);
+  }
+}
+
+// === SIDE STEPS (Brabus) ===
+for (const sx of [-1, 1]) {
+  bx(0.26, 0.09, 3.95, sx*1.20, -0.02, 0.08, mCarbon);
+  for (let si = 0; si < 7; si++) {
+    bx(0.24, 0.022, 0.08, sx*1.20, 0.018, -1.56+si*0.56, mChrome);
+  }
+  // LED step strip
+  bx(0.04, 0.028, 3.84, sx*1.32, 0.0, 0.08, mRed);
+}
+
+// === MIRRORS ===
+for (const sx of [-1, 1]) {
+  bx(0.20, 0.14, 0.38, sx*1.11, 1.53, 1.68, mPaint);
+  // Mirror glass
+  bx(0.03, 0.11, 0.32, sx*1.22, 1.53, 1.68, new THREE.MeshStandardMaterial({ color:0x223344, metalness:0.9, roughness:0.0, envMap, envMapIntensity:2 }));
+}
+
+// === DOOR HANDLES ===
+for (const sx of [-1, 1]) {
+  for (const hz of [0.84, -0.34]) {
+    bx(0.05, 0.045, 0.30, sx*1.07, 1.31, hz, mChrome);
+    sph(0.035, sx*1.07, 1.31, hz - 0.15, mChrome);
+  }
+}
+
+// === REAR FACE ===
+bx(2.1, 0.42, 0.22, 0, 0.28, -2.60, mCarbon);
+bx(2.1, 0.26, 0.12, 0, 0.72, -2.61, mPaint);
+// Tail lights (rectangular)
+for (const sx of [-1, 1]) {
+  bx(0.09, 0.58, 0.22, sx*0.84, 0.84, -2.63, new THREE.MeshStandardMaterial({ color:0xcc1100, emissive:0x550000, emissiveIntensity:0.4, metalness:0.1, roughness:0.3 }));
+  // Outer LED strip
+  bx(0.045, 0.58, 0.04, sx*0.885, 0.84, -2.64, new THREE.MeshStandardMaterial({ color:0xff2200, emissive:0xff2200, emissiveIntensity:0.8, metalness:0, roughness:0.5 }));
+}
+// Brabus script plate area
+bx(1.1, 0.06, 0.05, 0, 0.62, -2.64, mDarkChrome);
+
+// === TWIN EXHAUSTS ===
+for (const xex of [-0.44, 0.44]) {
+  cy(0.075, 0.075, 0.22, 20, xex, 0.0, -2.64, mChrome, Math.PI/2);
+  // Inner shadow
+  cy(0.055, 0.055, 0.1, 20, xex, 0.0, -2.65, new THREE.MeshStandardMaterial({ color:0x000000, metalness:0, roughness:1 }), Math.PI/2);
+}
+
+// === REAR SPARE WHEEL ===
+tor(0.53, 0.21, 18, 40, 0, 1.38, -2.72, mTyre, 0, Math.PI/2);
+cy(0.47, 0.47, 0.18, 40, 0, 1.38, -2.72, mRim, 0, 0, Math.PI/2);
+// spokes
+for (let k = 0; k < 5; k++) {
+  const a = (k/5)*Math.PI*2;
+  bx(0.06, 0.05, 0.76, Math.cos(a)*0.24, 1.38+Math.sin(a)*0.24, -2.72, mChrome, 0, 0, a+Math.PI/2);
+}
+cy(0.09, 0.09, 0.22, 14, 0, 1.38, -2.72, mChrome, 0, 0, Math.PI/2);
+
+// === WHEELS x4 (Brabus Monoblock Z - 10-spoke forged) ===
+const WPOS = [[1.11,0,1.54],[-1.11,0,1.54],[1.11,0,-1.47],[-1.11,0,-1.47]];
+WPOS.forEach(([wx,wy,wz]) => {
+  const wg = new THREE.Group();
+  wg.position.set(wx, wy, wz);
+
+  // Wide tyre
+  const tyre = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.235, 24, 60), mTyre);
+  tyre.rotation.y = Math.PI/2; wg.add(tyre);
+
+  // Rim disc
+  const rimD = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 0.20, 60), mRim);
+  rimD.rotation.z = Math.PI/2; wg.add(rimD);
+
+  // 10 Monoblock spokes
+  const spokeMat = new THREE.MeshStandardMaterial({ color:0x222230, metalness:0.98, roughness:0.04, envMap, envMapIntensity:2.5 });
+  for (let k = 0; k < 10; k++) {
+    const a = (k/10)*Math.PI*2;
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.058, 0.11), spokeMat);
+    sp.position.set(0, Math.sin(a)*0.25, Math.cos(a)*0.25);
+    sp.rotation.x = -a; wg.add(sp);
+    // Spoke highlight edge
+    const spH = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.012, 0.04), mChrome);
+    spH.position.set(-0.01, Math.sin(a)*0.25, Math.cos(a)*0.25);
+    spH.rotation.x = -a; wg.add(spH);
+  }
+
+  // Centre cap
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.26, 20), mChrome);
+  hub.rotation.z = Math.PI/2; wg.add(hub);
+  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.28, 16), new THREE.MeshStandardMaterial({ color:0x888899, metalness:1, roughness:0.02, envMap, envMapIntensity:3 }));
+  hubCap.rotation.z = Math.PI/2; wg.add(hubCap);
+
+  // Brake disc
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.055, 48), new THREE.MeshStandardMaterial({ color:0x777788, metalness:0.8, roughness:0.35 }));
+  rotor.rotation.z = Math.PI/2; wg.add(rotor);
+  // Disc slots
+  for (let k = 0; k < 12; k++) {
+    const a = (k/12)*Math.PI*2;
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.32), new THREE.MeshStandardMaterial({ color:0x555566, metalness:0.6, roughness:0.5 }));
+    slot.position.set(0, Math.sin(a)*0.28, Math.cos(a)*0.28);
+    slot.rotation.x = -a; wg.add(slot);
+  }
+
+  // Red Brembo caliper
+  const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.30, 0.24), mRed);
+  caliper.position.set(0.12, 0.28, 0); wg.add(caliper);
+  // Caliper text (small highlight)
+  const calH = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.15), new THREE.MeshStandardMaterial({ color:0xffffff, emissive:0xffffff, emissiveIntensity:0.3 }));
+  calH.position.set(0.21, 0.28, 0); wg.add(calH);
+
+  wg.rotation.z = Math.PI/2;
+  car.add(wg);
+
+  // Arch liner
+  const liner = new THREE.Mesh(new THREE.TorusGeometry(0.57, 0.09, 10, 36), mRubber);
+  liner.position.set(wx, wy, wz); liner.rotation.y = Math.PI/2; car.add(liner);
+});
+
+// === UNDERBODY ===
+bx(2.0, 0.06, 4.8, 0, 0.02, 0, mRubber);
+
+// Place car
+car.position.y = 0.76;
+car.rotation.y = Math.PI * 0.08;
+scene.add(car);
+
+// Shadow catcher plane
+const shadowCatcher = new THREE.Mesh(
+  new THREE.PlaneGeometry(12, 12),
+  new THREE.ShadowMaterial({ opacity: 0.6 })
+);
+shadowCatcher.rotation.x = -Math.PI/2;
+shadowCatcher.position.y = 0.001;
+shadowCatcher.receiveShadow = true;
+scene.add(shadowCatcher);
+
+setLoad(90, 'Finalizing-');
+
+// -- HOTSPOT SYSTEM -------------------------------------------
+let section = 'exterior';
+let dots = [];
+let lockedDot = null;
+
+function clearDots() {
+  dots.forEach(d => d.el.remove());
+  dots = []; lockedDot = null; hideTip();
+  document.getElementById('svgo').innerHTML = '';
+}
+
+function createDots(sec) {
+  clearDots();
+  PARTS[sec].forEach((part, i) => {
+    const el = document.createElement('div');
+    el.className = 'dot';
+    document.body.appendChild(el);
+    el.addEventListener('mouseenter', () => showTip(part, el));
+    el.addEventListener('mouseleave', () => { if (lockedDot !== el) hideTip(); });
+    el.addEventListener('click', () => {
+      if (lockedDot === el) { lockedDot = null; el.classList.remove('locked'); hideTip(); }
+      else { if(lockedDot) lockedDot.classList.remove('locked'); lockedDot = el; el.classList.add('locked'); showTip(part, el); }
+    });
+    dots.push({ el, part });
+  });
+}
+
+const _vp = new THREE.Vector3();
+function project(parr) {
+  _vp.set(parr[0], parr[1] + 0.76, parr[2]);
+  _vp.project(camera);
+  return { x:(_vp.x*0.5+0.5)*innerWidth, y:(-_vp.y*0.5+0.5)*innerHeight, behind:_vp.z>1 };
+}
+
+function updateDots() {
+  const svg = document.getElementById('svgo');
+  svg.innerHTML = '';
+  dots.forEach(({ el, part }, i) => {
+    const sc = project(part.p);
+    if (sc.behind) { el.style.display='none'; return; }
+    el.style.display = 'block';
+    el.style.left = sc.x + 'px';
+    el.style.top  = sc.y + 'px';
+
+    const right = (i % 2 === 0);
+    const lx = sc.x + (right ? 75 : -75);
+    const ly = sc.y - 26;
+    const ns = 'http://www.w3.org/2000/svg';
+
+    const ln = document.createElementNS(ns,'line');
+    ln.setAttribute('x1',sc.x); ln.setAttribute('y1',sc.y);
+    ln.setAttribute('x2',lx);   ln.setAttribute('y2',ly);
+    ln.setAttribute('stroke','#E8000A'); ln.setAttribute('stroke-width','1'); ln.setAttribute('opacity','0.45');
+    svg.appendChild(ln);
+
+    const tx = document.createElementNS(ns,'text');
+    tx.setAttribute('x', right ? lx+6 : lx-6);
+    tx.setAttribute('y', ly-5);
+    tx.setAttribute('fill','#a0998f');
+    tx.setAttribute('font-family','Orbitron,monospace');
+    tx.setAttribute('font-size','8');
+    tx.setAttribute('letter-spacing','1.5');
+    tx.setAttribute('text-anchor', right ? 'start' : 'end');
+    tx.textContent = part.name.toUpperCase();
+    svg.appendChild(tx);
+
+    if (lockedDot === el) positionTip(el);
+  });
+}
+
+const tipEl = document.getElementById('tip');
+function showTip(part, el) {
+  document.getElementById('t-id').textContent = part.id;
+  document.getElementById('t-name').textContent = part.name;
+  document.getElementById('t-desc').textContent = part.desc;
+  document.getElementById('t-specs').innerHTML = part.specs.map(([k,v]) =>
+    `<div class="tip-spec"><span class="tip-k">${k}</span><span class="tip-v">${v}</span></div>`
+  ).join('');
+  positionTip(el);
+  tipEl.classList.add('show');
+}
+function hideTip() { tipEl.classList.remove('show'); }
+function positionTip(el) {
+  const r = el.getBoundingClientRect();
+  const tw=290, th=240;
+  let x=r.left+20, y=r.top-10;
+  if (x+tw>innerWidth-16)  x=r.left-tw-16;
+  if (y+th>innerHeight-16) y=innerHeight-th-16;
+  if (y<82) y=82;
+  tipEl.style.left = x+'px'; tipEl.style.top = y+'px';
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+    t.classList.add('on');
+    section = t.dataset.s;
+    document.getElementById('sec-lbl').textContent = '- ' + section.charAt(0).toUpperCase()+section.slice(1)+' -';
+    createDots(section);
+  });
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// -- START ----------------------------------------------------
+setLoad(100, 'Ready');
+setTimeout(() => {
+  document.getElementById('load').classList.add('gone');
+  createDots('exterior');
+}, 600);
+setTimeout(() => document.getElementById('hint').classList.add('gone'), 8000);
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  updateDots();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
